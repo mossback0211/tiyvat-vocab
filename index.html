@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>提瓦特词境 · 原神双语背单词</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">✦</div>
+        <div class="brand-text">
+          <h1>提瓦特词境</h1>
+          <p>原神双语语境背单词</p>
+        </div>
+      </div>
+      <nav class="tabs" aria-label="主导航">
+        <button class="tab active" data-view="study" type="button">学习</button>
+        <button class="tab" data-view="library" type="button">词库</button>
+        <button class="tab" data-view="settings" type="button">设置</button>
+      </nav>
+    </header>
+
+    <main>
+      <section id="view-study" class="view" aria-label="学习">
+        <div id="study-stats" class="stat-row"></div>
+        <div id="study-progress" class="progress-line"></div>
+        <div id="card-area" class="card-area"></div>
+      </section>
+
+      <section id="view-library" class="view hidden" aria-label="词库">
+        <div class="panel-head">
+          <div>
+            <h2>词库</h2>
+            <p class="sub">搜索任意英文词形，或按难度层级学习与批量加入词表。</p>
+          </div>
+          <div id="lib-deck-count" class="deck-count"></div>
+        </div>
+        <section class="level-panel" aria-label="按难度学习">
+          <div class="level-panel-head">
+            <h3>按难度学习</h3>
+            <span>选择层级查看该层单词，或一次把整层加入当前词表。</span>
+          </div>
+          <div id="lib-levels" class="level-grid"></div>
+          <div id="lib-level-status" class="level-scope"></div>
+        </section>
+        <div class="toolbar">
+          <input id="lib-search" type="search" autocomplete="off" spellcheck="false"
+                 placeholder="搜索全部词库，如 unblemished、wandering…" aria-label="搜索词库">
+          <div id="lib-filters" class="chips" role="group" aria-label="词库筛选">
+            <button class="chip active" data-filter="deck" type="button">当前词表</button>
+            <button class="chip" data-filter="all" type="button">全部词库</button>
+            <button class="chip" data-filter="high" type="button">高频 ≥100 次</button>
+            <button class="chip" data-filter="advanced" type="button">进阶候选</button>
+          </div>
+        </div>
+        <p id="lib-hint" class="hint"></p>
+        <div id="word-list" class="word-list"></div>
+        <div class="center">
+          <button id="lib-more" class="btn ghost hidden" type="button">加载更多</button>
+        </div>
+      </section>
+
+      <section id="view-settings" class="view hidden" aria-label="设置">
+        <div id="settings-root"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>本地离线工具 · 进度保存在浏览器 localStorage</span>
+      <span class="dot">·</span>
+      <span>语料范围：1.0–1.6</span>
+    </footer>
+  </div>
+
+  <div id="modal-root" class="modal-root" aria-hidden="true"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
