@@ -16,30 +16,111 @@
   // Data maps
   // ---------------------------------------------------------------------
   const EX = new Map();
-  for (const r of DATA.examples) {
-    EX.set(r[0], {
+  const LEMMAS = new Map();
+  const LEMMA_LIST = [];
+
+  function exampleFromRow(r) {
+    return {
       id: r[0], en: r[1], zh: r[2], citation: r[3], quality: r[4],
       confidence: r[5], curated: !!r[6], note: r[7], raw_path: r[8],
       raw_lines: r[9], zh_original: r[10]
-    });
+    };
   }
-  const LEMMAS = new Map();
-  const LEMMA_LIST = [];
-  for (const r of DATA.lemmas) {
+
+  function mergeExamples(rows) {
+    for (const r of (rows || [])) EX.set(r[0], exampleFromRow(r));
+  }
+
+  function mergeLemmas(rows) {
+    for (const r of (rows || [])) {
+      const item = LEMMAS.get(r[0]);
+      if (!item) continue;
+      item.count = r[1];
+      item.forms = Array.isArray(r[2]) ? r[2] : [];
+      item.ex_ids = Array.isArray(r[3]) ? r[3] : [];
+      item.uk_ipa = r[4] || '';
+      item.us_ipa = r[5] || '';
+      item.senses = Array.isArray(r[6]) ? r[6] : [];
+      item.audio_online = !!r[7];
+      item.level = Number(r[8] || item.level);
+      item.detailLoaded = true;
+    }
+  }
+
+  // Light index first: library search/filter only needs lemma, count, forms
+  // and level, so it is available without downloading the full details.
+  for (const r of (DATA.lemma_index || [])) {
     const item = {
-      lemma: r[0], count: r[1], forms: r[2], ex_ids: r[3],
-      uk_ipa: r[4] || '', us_ipa: r[5] || '',
-      senses: Array.isArray(r[6]) ? r[6] : [],
-      audio_online: !!r[7], level: Number(r[8] || 4)
+      lemma: r[0], count: r[1],
+      forms: Array.isArray(r[2]) ? r[2] : [],
+      ex_ids: null, uk_ipa: '', us_ipa: '', senses: [],
+      audio_online: false, level: Number(r[3] || 4),
+      chunk: r[4] || 'core', detailLoaded: false
     };
     LEMMAS.set(item.lemma, item);
     LEMMA_LIST.push(item);
   }
+  mergeExamples(DATA.starter_examples || []);
+  mergeLemmas(DATA.starter_lemmas || []);
   const LEVELS = Array.isArray(DATA.levels) ? DATA.levels : [];
   const LEVEL_BY_ID = new Map(LEVELS.map((lv) => [Number(lv.id), lv]));
   const FORM_MAP = new Map();
   for (const item of LEMMA_LIST) {
     for (const f of item.forms) FORM_MAP.set(f, item.lemma);
+  }
+
+  // Detailed records (definitions/IPA/examples) are split into small chunks
+  // under data-parts/ and fetched on demand.
+  const loadedChunks = new Set();
+  const chunkPromises = new Map();
+
+  function mergeChunk(id) {
+    if (!id || loadedChunks.has(id)) return;
+    const bank = window.TIYVAT_DETAILS || {};
+    const detail = bank[id];
+    if (!detail) return;
+    loadedChunks.add(id);
+    mergeExamples(detail.examples || []);
+    mergeLemmas(detail.lemmas || []);
+  }
+
+  // Allows tests (and prefetched pages) to supply chunks before app.js runs.
+  if (window.TIYVAT_DETAILS) {
+    for (const id of Object.keys(window.TIYVAT_DETAILS)) mergeChunk(id);
+  }
+
+  function loadChunk(id) {
+    if (!id || id === 'core' || loadedChunks.has(id)) return Promise.resolve();
+    if (chunkPromises.has(id)) return chunkPromises.get(id);
+    const promise = new Promise(function (resolve, reject) {
+      const script = document.createElement('script');
+      script.src = 'data-parts/chunk-' + id + '.js';
+      script.async = true;
+      script.onload = function () {
+        if (!(window.TIYVAT_DETAILS && window.TIYVAT_DETAILS[id])) {
+          reject(new Error('词条数据文件内容为空'));
+          return;
+        }
+        mergeChunk(id);
+        resolve();
+      };
+      script.onerror = function () { reject(new Error('词条数据下载失败')); };
+      const host = document.head || document.getElementsByTagName('head')[0] || document.body;
+      host.appendChild(script);
+    });
+    chunkPromises.set(id, promise);
+    promise.catch(function () { chunkPromises.delete(id); });
+    return promise;
+  }
+
+  function ensureDetails(lemmas) {
+    const ids = new Set();
+    for (const w of lemmas) {
+      const info = LEMMAS.get(w);
+      if (info && !info.detailLoaded && info.chunk) ids.add(info.chunk);
+    }
+    if (!ids.size) return Promise.resolve();
+    return Promise.all(Array.from(ids).map(loadChunk)).then(function () {});
   }
   const DEFAULT_DECK = (DATA.decks && DATA.decks[0] && DATA.decks[0].words ? DATA.decks[0].words : [])
     .filter((w) => LEMMAS.has(w));
@@ -513,6 +594,20 @@
       renderEmptyStudy(st);
       return;
     }
+    const currentInfo = LEMMAS.get(session.current);
+    if (currentInfo && !currentInfo.detailLoaded) {
+      els.cardArea.innerHTML = '<div class="empty-state"><div class="emblem">◌</div><h3>正在加载词条…</h3>'
+        + '<p>首次遇到该词，正在按需读取释义与例句。</p></div>';
+      ensureDetails([session.current]).then(function () {
+        if (session.current === currentInfo.lemma) renderStudy();
+      }).catch(function (err) {
+        if (session.current !== currentInfo.lemma) return;
+        els.cardArea.innerHTML = '<div class="empty-state"><div class="emblem">⚠</div><h3>词条加载失败</h3>'
+          + '<p>' + esc((err && err.message) || '网络异常') + '，请检查网络后重试。</p>'
+          + '<button class="btn primary" type="button" data-action="retry-detail">重试</button></div>';
+      });
+      return;
+    }
     if (session.mode === 'new') renderNewCard(session.current);
     else if (!session.revealed) renderReviewFront(session.current);
     else renderReviewAnswer(session.current);
@@ -881,6 +976,25 @@
   function openWordModal(lemma) {
     if (!LEMMAS.has(lemma)) return;
     modalLemma = lemma;
+    const info = LEMMAS.get(lemma);
+    if (!info.detailLoaded) {
+      els.modalRoot.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-label="' + esc(lemma) + '">'
+        + '<div class="modal-head"><div><h2 class="modal-title">' + esc(lemma) + '</h2>'
+        + '<p class="modal-sub">正在加载释义、音标与例句…</p></div>'
+        + '<button class="icon-btn" type="button" data-close-modal="1" aria-label="关闭">✕</button></div></div>';
+      els.modalRoot.classList.add('show');
+      els.modalRoot.setAttribute('aria-hidden', 'false');
+      ensureDetails([lemma]).then(function () {
+        if (modalLemma === lemma) renderModal();
+      }).catch(function (err) {
+        if (modalLemma !== lemma) return;
+        els.modalRoot.innerHTML = '<div class="modal" role="dialog" aria-modal="true">'
+          + '<div class="modal-head"><div><h2 class="modal-title">' + esc(lemma) + '</h2>'
+          + '<p class="modal-sub">词条加载失败：' + esc((err && err.message) || '网络异常') + '。请检查网络后关闭重试。</p></div>'
+          + '<button class="icon-btn" type="button" data-close-modal="1" aria-label="关闭">✕</button></div></div>';
+      });
+      return;
+    }
     renderModal();
     els.modalRoot.classList.add('show');
     els.modalRoot.setAttribute('aria-hidden', 'false');
@@ -896,6 +1010,7 @@
   function renderModal() {
     if (!modalLemma) return;
     const info = LEMMAS.get(modalLemma);
+    if (!info || !info.detailLoaded) return;
     const inDeck = S.deck.indexOf(modalLemma) !== -1;
     const exs = info.ex_ids.map((id) => EX.get(id)).filter(Boolean);
     const examplesHtml = exs.length
@@ -1064,7 +1179,11 @@
       const go = t.closest('[data-go]');
       if (go) { switchView(go.getAttribute('data-go')); return; }
       const action = t.closest('[data-action]');
-      if (action && action.getAttribute('data-action') === 'restore-deck') { restoreDefaultDeck(); return; }
+      if (action) {
+        const actionName = action.getAttribute('data-action');
+        if (actionName === 'restore-deck') { restoreDefaultDeck(); return; }
+        if (actionName === 'retry-detail') { renderStudy(); return; }
+      }
     }
 
     if (els.wordList.contains(t)) {
